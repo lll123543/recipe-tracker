@@ -70,7 +70,9 @@ const state = {
     recipeIngredientsForm: [],
     editingRecipeId: null,
     currentPhotoBase64: null,
-    matchFilter: "all"
+    matchFilter: "all",
+    isAdmin: localStorage.getItem("app_is_admin") === "true",
+    passcode: localStorage.getItem("app_admin_passcode") || "888888"
 };
 
 // Database Storage Service (IndexedDB with LocalStorage fallback)
@@ -162,6 +164,135 @@ class StorageService {
         }
     }
 }
+
+// Cloud Storage Service for Cross-Device Realtime Sync
+class CloudStorageService {
+    static getConfig() {
+        return {
+            url: localStorage.getItem("app_cloud_url") || "",
+            apiKey: localStorage.getItem("app_cloud_key") || "",
+            autoSync: localStorage.getItem("app_cloud_autosync") !== "false"
+        };
+    }
+
+    static saveConfig(url, apiKey, autoSync) {
+        localStorage.setItem("app_cloud_url", url.trim());
+        localStorage.setItem("app_cloud_key", apiKey.trim());
+        localStorage.setItem("app_cloud_autosync", autoSync ? "true" : "false");
+    }
+
+    static isConfigured() {
+        const cfg = this.getConfig();
+        return !!cfg.url;
+    }
+
+    static async fetchFromCloud(quiet = false) {
+        const cfg = this.getConfig();
+        if (!cfg.url) {
+            if (!quiet) {
+                switchTab("settings");
+                setTimeout(() => {
+                    const input = document.getElementById("cloud-url-input");
+                    if (input) input.focus();
+                }, 100);
+                showToast("未配置云端 API 地址，请在下方填入云端 API Endpoint", "warning");
+            }
+            return false;
+        }
+
+        try {
+            const headers = {};
+            if (cfg.apiKey) {
+                headers["X-Master-Key"] = cfg.apiKey;
+                headers["Authorization"] = `Bearer ${cfg.apiKey}`;
+            }
+
+            const response = await fetch(cfg.url, {
+                method: "GET",
+                headers
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            let recipes = null;
+            if (Array.isArray(data)) {
+                recipes = data;
+            } else if (data && Array.isArray(data.record)) {
+                recipes = data.record;
+            } else if (data && Array.isArray(data.data)) {
+                recipes = data.data;
+            } else if (data && Array.isArray(data.recipes)) {
+                recipes = data.recipes;
+            }
+
+            if (recipes && Array.isArray(recipes)) {
+                state.recipes = recipes;
+                await StorageService.saveRecipes(recipes);
+                updateBadge();
+                renderRecipesView();
+                renderMatchView();
+                renderQuickIngredientsPool();
+                if (!quiet) showToast(`同步成功！已从云端拉取 ${recipes.length} 道最新菜谱`, "success");
+                return true;
+            } else {
+                if (!quiet) showToast("云端返回的数据不是有效数组", "error");
+                return false;
+            }
+        } catch (err) {
+            console.error("Cloud fetch error:", err);
+            if (!quiet) showToast(`云端同步失败: ${err.message}`, "error");
+            return false;
+        }
+    }
+
+    static async pushToCloud(quiet = false) {
+        const cfg = this.getConfig();
+        if (!cfg.url) {
+            if (!quiet) showToast("未配置云端 API 地址", "warning");
+            return false;
+        }
+
+        try {
+            const headers = {
+                "Content-Type": "application/json"
+            };
+            if (cfg.apiKey) {
+                headers["X-Master-Key"] = cfg.apiKey;
+                headers["Authorization"] = `Bearer ${cfg.apiKey}`;
+            }
+
+            const body = JSON.stringify(state.recipes);
+
+            let response = await fetch(cfg.url, {
+                method: "PUT",
+                headers,
+                body
+            });
+
+            if (!response.ok) {
+                response = await fetch(cfg.url, {
+                    method: "POST",
+                    headers,
+                    body
+                });
+            }
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            if (!quiet) showToast("菜谱已实时推送到云端数据库！其他设备打开即可看见", "success");
+            return true;
+        } catch (err) {
+            console.error("Cloud push error:", err);
+            if (!quiet) showToast(`推送到云端失败: ${err.message}`, "error");
+            return false;
+        }
+    }
+}
 // Image Compression Helper (Canvas)
 function compressImage(file, maxWidth = 800, maxHeight = 800, quality = 0.8) {
     return new Promise((resolve, reject) => {
@@ -249,8 +380,62 @@ function computeMatch(recipe, userIngredients) {
     return { matched, missing, ratio, isFull, isPartial };
 }
 
+// Permission & Auth Controllers
+function checkUrlAuth() {
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get("key") || params.get("admin") || params.get("auth");
+    if (key && key === state.passcode) {
+        state.isAdmin = true;
+        localStorage.setItem("app_is_admin", "true");
+    }
+}
+
+function updateAuthUI() {
+    document.querySelectorAll(".admin-only").forEach(el => {
+        el.style.display = state.isAdmin ? "inline-flex" : "none";
+    });
+
+    const authBtn = document.getElementById("open-login-btn");
+    const authText = document.getElementById("auth-btn-text");
+    if (authBtn && authText) {
+        if (state.isAdmin) {
+            authBtn.className = "btn btn-sm btn-success";
+            authBtn.title = "您已拥有一键编辑权限 (点击退出管理员模式)";
+            authText.innerHTML = `已授权 <i class="fa-solid fa-right-from-bracket" style="margin-left:4px;"></i>`;
+        } else {
+            authBtn.className = "btn btn-sm btn-secondary";
+            authBtn.title = "管理员/授权者登录";
+            authText.innerHTML = `管理员登录`;
+        }
+    }
+    renderRecipesView();
+    renderMatchView();
+}
+
+function openAuthModal() {
+    const modal = document.getElementById("auth-modal");
+    if (modal) {
+        modal.classList.add("active");
+        const input = document.getElementById("admin-passcode-input");
+        if (input) {
+            input.value = "";
+            setTimeout(() => input.focus(), 100);
+        }
+    }
+}
+
+function closeAuthModal() {
+    const modal = document.getElementById("auth-modal");
+    if (modal) modal.classList.remove("active");
+}
+
 // UI Controllers
 function switchTab(tabId) {
+    if ((tabId === "add" || tabId === "settings") && !state.isAdmin) {
+        showToast("“" + (tabId === "add" ? "录入菜谱" : "数据管理") + "”仅限管理员或授权用户访问，请先解锁口令", "warning");
+        openAuthModal();
+        return;
+    }
     document.querySelectorAll(".nav-btn").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.tab === tabId);
     });
@@ -395,9 +580,10 @@ function renderMatchView() {
                         <button class="action-icon-btn view-btn" title="查看详情" data-id="${r.id}">
                             <i class="fa-solid fa-eye"></i>
                         </button>
+                        ${state.isAdmin ? `
                         <button class="action-icon-btn edit-btn" title="编辑" data-id="${r.id}">
                             <i class="fa-solid fa-pen"></i>
-                        </button>
+                        </button>` : ''}
                     </div>
                 </div>
             </div>
@@ -447,12 +633,13 @@ function renderRecipesView() {
                         <button class="action-icon-btn view-btn" title="查看详情" data-id="${r.id}">
                             <i class="fa-solid fa-eye"></i>
                         </button>
+                        ${state.isAdmin ? `
                         <button class="action-icon-btn edit-btn" title="编辑" data-id="${r.id}">
                             <i class="fa-solid fa-pen"></i>
                         </button>
                         <button class="action-icon-btn delete delete-btn" title="删除" data-id="${r.id}">
                             <i class="fa-solid fa-trash-can"></i>
-                        </button>
+                        </button>` : ''}
                     </div>
                 </div>
             </div>
@@ -521,11 +708,12 @@ function openRecipeModal(recipeId) {
                 <div class="steps-content">${recipe.steps || '暂无详细步骤说明。'}</div>
             </div>
 
+            ${state.isAdmin ? `
             <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px;">
                 <button class="btn btn-secondary modal-edit-btn" data-id="${recipe.id}">
                     <i class="fa-solid fa-pen"></i> 编辑菜谱
                 </button>
-            </div>
+            </div>` : ''}
         </div>
     `;
 
@@ -539,6 +727,10 @@ function closeRecipeModal() {
 
 // Edit Recipe Populator
 function populateFormForEdit(recipeId) {
+    if (!state.isAdmin) {
+        showToast("暂无编辑权限，请先登录管理员", "warning");
+        return;
+    }
     const recipe = state.recipes.find(r => r.id === recipeId);
     if (!recipe) return;
 
@@ -594,6 +786,10 @@ function resetRecipeForm() {
 // Save Recipe Handler
 async function handleSaveRecipe(e) {
     e.preventDefault();
+    if (!state.isAdmin) {
+        showToast("无操作权限，仅管理员可录入或编辑菜谱", "error");
+        return;
+    }
     const name = document.getElementById("recipe-name").value.trim();
     if (!name) {
         showToast("请输入菜品名称", "warning");
@@ -630,6 +826,9 @@ async function handleSaveRecipe(e) {
     }
 
     await StorageService.saveRecipes(state.recipes);
+    if (CloudStorageService.isConfigured() && CloudStorageService.getConfig().autoSync) {
+        CloudStorageService.pushToCloud(true);
+    }
     updateBadge();
     resetRecipeForm();
     switchTab("recipes");
@@ -637,10 +836,17 @@ async function handleSaveRecipe(e) {
 
 // Delete Recipe
 async function deleteRecipe(recipeId) {
+    if (!state.isAdmin) {
+        showToast("无操作权限，仅管理员可删除菜谱", "error");
+        return;
+    }
     if (!confirm("确定要删除这道菜谱吗？此操作无法撤销。")) return;
 
     state.recipes = state.recipes.filter(r => r.id !== recipeId);
     await StorageService.saveRecipes(state.recipes);
+    if (CloudStorageService.isConfigured() && CloudStorageService.getConfig().autoSync) {
+        CloudStorageService.pushToCloud(true);
+    }
     updateBadge();
     renderRecipesView();
     renderMatchView();
@@ -650,6 +856,10 @@ async function deleteRecipe(recipeId) {
 
 // Import & Export Data
 function exportData() {
+    if (!state.isAdmin) {
+        showToast("无操作权限，仅管理员可导出数据", "error");
+        return;
+    }
     if (state.recipes.length === 0) {
         showToast("暂无可导出的菜谱数据", "warning");
         return;
@@ -665,6 +875,10 @@ function exportData() {
 }
 
 function importData(file) {
+    if (!state.isAdmin) {
+        showToast("无操作权限，仅管理员可导入数据", "error");
+        return;
+    }
     const reader = new FileReader();
     reader.onload = async (e) => {
         try {
@@ -912,6 +1126,148 @@ function setupEventListeners() {
         });
     }
 
+    // Auth & Permission Actions
+    const openLoginBtn = document.getElementById("open-login-btn");
+    if (openLoginBtn) {
+        openLoginBtn.addEventListener("click", () => {
+            if (state.isAdmin) {
+                if (confirm("确定要退出管理员模式，切换为普通访客视角吗？")) {
+                    state.isAdmin = false;
+                    localStorage.removeItem("app_is_admin");
+                    updateAuthUI();
+                    switchTab("match");
+                    showToast("已切换为访客模式", "info");
+                }
+            } else {
+                openAuthModal();
+            }
+        });
+    }
+
+    const authLoginForm = document.getElementById("auth-login-form");
+    if (authLoginForm) {
+        authLoginForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const input = document.getElementById("admin-passcode-input");
+            const val = input ? input.value.trim() : "";
+            if (val === state.passcode) {
+                state.isAdmin = true;
+                localStorage.setItem("app_is_admin", "true");
+                closeAuthModal();
+                updateAuthUI();
+                showToast("管理员身份解锁成功！已获得修改与管理权限", "success");
+            } else {
+                showToast("口令错误，请输入正确的管理员口令", "error");
+            }
+        });
+    }
+
+    const authModalCloseBtn = document.getElementById("auth-modal-close-btn");
+    const authModalCancelBtn = document.getElementById("auth-modal-cancel-btn");
+    if (authModalCloseBtn) authModalCloseBtn.addEventListener("click", closeAuthModal);
+    if (authModalCancelBtn) authModalCancelBtn.addEventListener("click", closeAuthModal);
+
+    const authModal = document.getElementById("auth-modal");
+    if (authModal) {
+        authModal.addEventListener("click", (e) => {
+            if (e.target.id === "auth-modal") closeAuthModal();
+        });
+    }
+
+    const changePasscodeBtn = document.getElementById("change-passcode-btn");
+    if (changePasscodeBtn) {
+        changePasscodeBtn.addEventListener("click", () => {
+            if (!state.isAdmin) return;
+            const newPass = prompt("请输入新的管理员口令 (当前口令: " + state.passcode + "):");
+            if (newPass && newPass.trim()) {
+                state.passcode = newPass.trim();
+                localStorage.setItem("app_admin_passcode", state.passcode);
+                showToast("管理员口令已成功更新！", "success");
+            }
+        });
+    }
+
+    const copyAuthLinkBtn = document.getElementById("copy-auth-link-btn");
+    if (copyAuthLinkBtn) {
+        copyAuthLinkBtn.addEventListener("click", () => {
+            if (!state.isAdmin) return;
+            const link = window.location.origin + window.location.pathname + "?key=" + encodeURIComponent(state.passcode);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(link).then(() => {
+                    showToast("免密授权链接已复制到剪贴板！可以直接发送给信任的人", "success");
+                }).catch(() => {
+                    prompt("请复制以下免密授权链接:", link);
+                });
+            } else {
+                prompt("请复制以下免密授权链接:", link);
+            }
+        });
+    }
+
+    // Cloud Storage Actions
+    loadCloudConfigToUI();
+
+    const cloudForm = document.getElementById("cloud-config-form");
+    if (cloudForm) {
+        cloudForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const url = document.getElementById("cloud-url-input").value;
+            const key = document.getElementById("cloud-key-input").value;
+            const autoSync = document.getElementById("cloud-autosync-check").checked;
+            
+            CloudStorageService.saveConfig(url, key, autoSync);
+            showToast("云端配置已保存！正在尝试连接云端...", "info");
+            const ok = await CloudStorageService.fetchFromCloud(false);
+            if (!ok && state.recipes.length > 0) {
+                if (confirm("当前云端为空或连通失败，是否将本地现有菜谱一键推送到云端保存？")) {
+                    await CloudStorageService.pushToCloud(false);
+                }
+            }
+        });
+    }
+
+    const btnCloudPull = document.getElementById("btn-cloud-pull");
+    if (btnCloudPull) {
+        btnCloudPull.addEventListener("click", () => CloudStorageService.fetchFromCloud(false));
+    }
+
+    const btnCloudPush = document.getElementById("btn-cloud-push");
+    if (btnCloudPush) {
+        btnCloudPush.addEventListener("click", () => CloudStorageService.pushToCloud(false));
+    }
+
+    const headerCloudBtn = document.getElementById("header-cloud-sync-btn");
+    if (headerCloudBtn) {
+        headerCloudBtn.addEventListener("click", () => {
+            if (!CloudStorageService.isConfigured()) {
+                switchTab("settings");
+                setTimeout(() => {
+                    const input = document.getElementById("cloud-url-input");
+                    if (input) input.focus();
+                }, 100);
+                showToast("请在此处填写并保存云端 API Endpoint", "info");
+            } else {
+                CloudStorageService.fetchFromCloud(false);
+            }
+        });
+    }
+
+    const btnCloudHelp = document.getElementById("btn-cloud-help");
+    if (btnCloudHelp) {
+        btnCloudHelp.addEventListener("click", () => {
+            alert(
+                "💡【免费云端 API 快速配置说明】\n\n" +
+                "方案 1：使用 npoint.io (推荐，免费免注册 15 秒搞定)\n" +
+                "1. 打开网站 https://www.npoint.io\n" +
+                "2. 点击 'Create a bin'\n" +
+                "3. 将内容替换为 [] 并保存\n" +
+                "4. 复制页面生成的 API 链接 (如 https://api.npoint.io/xxxx) 填入此处的 Endpoint 框即可！\n\n" +
+                "方案 2：使用 jsonbin.io / Supabase / 自己搭建的 REST 服务器\n" +
+                "将接口 GET/PUT 返回的数据结构设置为 JSON 数组即可多设备自动同步！"
+            );
+        });
+    }
+
     // Settings Actions
     const exportBtn = document.getElementById("export-data-btn");
     if (exportBtn) exportBtn.addEventListener("click", exportData);
@@ -919,7 +1275,13 @@ function setupEventListeners() {
     const importInput = document.getElementById("import-file-input");
     const importBtn = document.getElementById("import-data-btn");
     if (importBtn && importInput) {
-        importBtn.addEventListener("click", () => importInput.click());
+        importBtn.addEventListener("click", () => {
+            if (!state.isAdmin) {
+                showToast("无操作权限，仅管理员可导入数据", "error");
+                return;
+            }
+            importInput.click();
+        });
         importInput.addEventListener("change", (e) => {
             if (e.target.files && e.target.files[0]) {
                 importData(e.target.files[0]);
@@ -930,6 +1292,10 @@ function setupEventListeners() {
     const resetDemoBtn = document.getElementById("reset-demo-btn");
     if (resetDemoBtn) {
         resetDemoBtn.addEventListener("click", async () => {
+            if (!state.isAdmin) {
+                showToast("无操作权限", "error");
+                return;
+            }
             if (confirm("这将会用标准示范菜谱替换当前的数据，是否继续？")) {
                 state.recipes = [...DEMO_RECIPES];
                 await StorageService.saveRecipes(state.recipes);
@@ -945,6 +1311,10 @@ function setupEventListeners() {
     const clearAllBtn = document.getElementById("clear-all-btn");
     if (clearAllBtn) {
         clearAllBtn.addEventListener("click", async () => {
+            if (!state.isAdmin) {
+                showToast("无操作权限", "error");
+                return;
+            }
             if (confirm("确定要清空所有菜谱数据吗？本操作不可撤销！")) {
                 state.recipes = [];
                 await StorageService.saveRecipes(state.recipes);
@@ -958,8 +1328,19 @@ function setupEventListeners() {
     }
 }
 
+function loadCloudConfigToUI() {
+    const cfg = CloudStorageService.getConfig();
+    const urlInput = document.getElementById("cloud-url-input");
+    const keyInput = document.getElementById("cloud-key-input");
+    const check = document.getElementById("cloud-autosync-check");
+    if (urlInput) urlInput.value = cfg.url;
+    if (keyInput) keyInput.value = cfg.apiKey;
+    if (check) check.checked = cfg.autoSync;
+}
+
 // App Initialization
 async function initApp() {
+    checkUrlAuth();
     await StorageService.initDB();
     state.recipes = await StorageService.getRecipes();
 
@@ -968,8 +1349,13 @@ async function initApp() {
         await StorageService.saveRecipes(state.recipes);
     }
 
+    if (CloudStorageService.isConfigured() && CloudStorageService.getConfig().autoSync) {
+        await CloudStorageService.fetchFromCloud(true);
+    }
+
     setupEventListeners();
     updateBadge();
+    updateAuthUI();
     renderQuickIngredientsPool();
     renderMatchView();
 }

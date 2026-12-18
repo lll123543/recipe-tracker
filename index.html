@@ -18,20 +18,30 @@
                     <p class="subtitle">记录私房菜谱 · 智能匹配食材</p>
                 </div>
             </div>
-            <nav class="nav-tabs">
-                <button class="nav-btn active" data-tab="match">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> 食材查菜
-                </button>
-                <button class="nav-btn" data-tab="recipes">
-                    <i class="fa-solid fa-book-open"></i> 我的菜谱 <span id="recipe-count-badge" class="badge">0</span>
-                </button>
-                <button class="nav-btn primary" data-tab="add">
-                    <i class="fa-solid fa-circle-plus"></i> 录入菜谱
-                </button>
-                <button class="nav-btn" data-tab="settings">
-                    <i class="fa-solid fa-gear"></i> 数据管理
-                </button>
-            </nav>
+            <div class="header-right" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                <nav class="nav-tabs">
+                    <button class="nav-btn active" data-tab="match">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> 食材查菜
+                    </button>
+                    <button class="nav-btn" data-tab="recipes">
+                        <i class="fa-solid fa-book-open"></i> 我的菜谱 <span id="recipe-count-badge" class="badge">0</span>
+                    </button>
+                    <button class="nav-btn primary admin-only" data-tab="add" style="display: none;">
+                        <i class="fa-solid fa-circle-plus"></i> 录入菜谱
+                    </button>
+                    <button class="nav-btn" data-tab="settings">
+                        <i class="fa-solid fa-gear"></i> 数据管理
+                    </button>
+                </nav>
+                <div id="auth-btn-wrapper" style="display:flex; gap:8px; align-items:center;">
+                    <button id="header-cloud-sync-btn" class="btn btn-sm btn-secondary" title="点击与云端同步最新菜谱">
+                        <i class="fa-solid fa-cloud-arrow-down"></i> <span id="sync-status-text">同步云端</span>
+                    </button>
+                    <button id="open-login-btn" class="btn btn-sm btn-secondary" title="管理员/授权者入口">
+                        <i class="fa-solid fa-key"></i> <span id="auth-btn-text">管理员登录</span>
+                    </button>
+                </div>
+            </div>
         </header>
 
         <!-- Main Content Area -->
@@ -191,6 +201,59 @@
                     <p class="panel-desc">您的菜谱数据和上传的照片均保存在本地浏览器中，安全可靠。</p>
 
                     <div class="settings-grid">
+                        <div class="setting-card" style="grid-column: 1 / -1; background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%); border: 1px solid #ffedd5;">
+                            <div class="icon-box" style="background: #ffedd5; color: var(--primary);"><i class="fa-solid fa-cloud"></i></div>
+                            <h3>云端自动同步 (手机与电脑数据共享)</h3>
+                            <p>配置免费云端 API 存储节点后，手机上录入或修改的菜谱将自动同步至云端，电脑与其他网页打开即可实时看到！</p>
+                            
+                            <form id="cloud-config-form" style="margin-top: 15px; display: grid; gap: 12px;">
+                                <div>
+                                    <label for="cloud-url-input" style="font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 4px;">
+                                        云端 API Endpoint / Bin URL:
+                                    </label>
+                                    <input type="url" id="cloud-url-input" placeholder="例: https://api.npoint.io/xxxx 或 https://api.jsonbin.io/v3/b/xxxx" style="width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem;">
+                                </div>
+                                <div>
+                                    <label for="cloud-key-input" style="font-weight: 600; font-size: 0.9rem; display: block; margin-bottom: 4px;">
+                                        API Key / Access Token (选填，如 JSONBin 密钥):
+                                    </label>
+                                    <input type="text" id="cloud-key-input" placeholder="如没有验证密钥可留空" style="width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem;">
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="cloud-autosync-check" checked style="width: 16px; height: 16px;">
+                                    <label for="cloud-autosync-check" style="font-size: 0.9rem; cursor: pointer;">保存菜谱时自动保存推送到云端，打开网页时自动从云端拉取</label>
+                                </div>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
+                                    <button type="submit" class="btn btn-primary btn-sm">
+                                        <i class="fa-solid fa-floppy-disk"></i> 保存云端配置
+                                    </button>
+                                    <button type="button" id="btn-cloud-pull" class="btn btn-secondary btn-sm">
+                                        <i class="fa-solid fa-cloud-arrow-down"></i> 立即从云端拉取
+                                    </button>
+                                    <button type="button" id="btn-cloud-push" class="btn btn-secondary btn-sm">
+                                        <i class="fa-solid fa-cloud-arrow-up"></i> 强制推送到云端
+                                    </button>
+                                    <button type="button" id="btn-cloud-help" class="btn btn-text btn-sm" style="color: var(--primary);">
+                                        <i class="fa-circle-question"></i> 如何获取免费云端 URL？
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <div class="setting-card">
+                            <div class="icon-box"><i class="fa-solid fa-user-shield"></i></div>
+                            <h3>权限与管理口令</h3>
+                            <p>设置或修改管理员口令，或生成免密授权链接分享给其他可编辑人员。</p>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                                <button id="change-passcode-btn" class="btn btn-secondary btn-sm">
+                                    <i class="fa-solid fa-key"></i> 修改管理员口令
+                                </button>
+                                <button id="copy-auth-link-btn" class="btn btn-secondary btn-sm">
+                                    <i class="fa-solid fa-share-nodes"></i> 复制免密授权链接
+                                </button>
+                            </div>
+                        </div>
+
                         <div class="setting-card">
                             <div class="icon-box"><i class="fa-solid fa-download"></i></div>
                             <h3>导出菜谱数据</h3>
@@ -238,6 +301,30 @@
         <div class="modal-content">
             <button class="modal-close" id="modal-close-btn">&times;</button>
             <div id="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- Admin Login / Auth Modal -->
+    <div id="auth-modal" class="modal">
+        <div class="modal-content" style="max-width: 420px; padding: 24px;">
+            <button class="modal-close" id="auth-modal-close-btn">&times;</button>
+            <div style="text-align: center; margin-bottom: 20px;">
+                <div style="width: 60px; height: 60px; background: var(--primary-light); color: var(--primary); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 1.8rem; margin-bottom: 12px;">
+                    <i class="fa-solid fa-lock"></i>
+                </div>
+                <h3>管理员 / 授权验证</h3>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">请输入管理员口令以解锁菜谱编辑与数据管理权限</p>
+            </div>
+            <form id="auth-login-form">
+                <div class="form-group">
+                    <label for="admin-passcode-input" class="required">管理口令</label>
+                    <input type="password" id="admin-passcode-input" placeholder="默认口令: 888888" required style="width: 100%; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 1rem;">
+                </div>
+                <div style="margin-top: 20px; display: flex; gap: 10px;">
+                    <button type="submit" class="btn btn-primary btn-block" style="flex: 1;">确认解锁</button>
+                    <button type="button" class="btn btn-secondary" id="auth-modal-cancel-btn">取消</button>
+                </div>
+            </form>
         </div>
     </div>
 
