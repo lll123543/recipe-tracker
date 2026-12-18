@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>美食小厨 - 菜谱记录与智能食材匹配</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="logo-area">
+                <i class="fa-solid fa-utensils logo-icon"></i>
+                <div>
+                    <h1>美食小厨</h1>
+                    <p class="subtitle">记录私房菜谱 · 智能匹配食材</p>
+                </div>
+            </div>
+            <nav class="nav-tabs">
+                <button class="nav-btn active" data-tab="match">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> 食材查菜
+                </button>
+                <button class="nav-btn" data-tab="recipes">
+                    <i class="fa-solid fa-book-open"></i> 我的菜谱 <span id="recipe-count-badge" class="badge">0</span>
+                </button>
+                <button class="nav-btn primary" data-tab="add">
+                    <i class="fa-solid fa-circle-plus"></i> 录入菜谱
+                </button>
+                <button class="nav-btn" data-tab="settings">
+                    <i class="fa-solid fa-gear"></i> 数据管理
+                </button>
+            </nav>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="app-content">
+
+            <!-- TAB 1: Smart Matcher -->
+            <section id="tab-match" class="tab-pane active">
+                <div class="panel match-panel">
+                    <div class="panel-header">
+                        <h2><i class="fa-solid fa-basket-shopping"></i> 我现在有的原料</h2>
+                        <p class="panel-desc">输入或点击你冰箱里现有的食材，小厨为你智能推荐能做的菜肴！</p>
+                    </div>
+
+                    <div class="ingredient-input-box">
+                        <div class="input-wrapper">
+                            <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                            <input type="text" id="my-ingredients-input" placeholder="输入现有食材名称，按回车或逗号添加 (如: 鸡蛋, 番茄)...">
+                            <button id="add-my-ingredient-btn" class="btn btn-sm btn-primary">添加食材</button>
+                        </div>
+                        
+                        <div class="selected-ingredients-container">
+                            <span class="label">已选食材：</span>
+                            <div id="selected-ingredients-list" class="tags-list">
+                                <span class="empty-hint">暂未添加食材，可在下方快速勾选或直接输入</span>
+                            </div>
+                            <button id="clear-ingredients-btn" class="btn btn-text btn-danger btn-sm" style="display: none;">
+                                <i class="fa-solid fa-trash-can"></i> 清空
+                            </button>
+                        </div>
+
+                        <div class="quick-tags-section">
+                            <div class="quick-tags-header">
+                                <span><i class="fa-solid fa-tags"></i> 从已有菜谱常用食材中快速挑选：</span>
+                            </div>
+                            <div id="quick-ingredients-pool" class="quick-tags-pool"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="match-results-section">
+                    <div class="results-header">
+                        <h3><i class="fa-solid fa-fire"></i> 推荐做菜方案</h3>
+                        <div class="filter-options">
+                            <label><input type="radio" name="match-filter" value="all" checked> 全部结果</label>
+                            <label><input type="radio" name="match-filter" value="full"> <i class="fa-solid fa-circle-check text-success"></i> 原料完整</label>
+                            <label><input type="radio" name="match-filter" value="partial"> <i class="fa-solid fa-triangle-exclamation text-warning"></i> 缺少少量原料</label>
+                        </div>
+                    </div>
+
+                    <div id="match-results-grid" class="recipe-grid"></div>
+                </div>
+            </section>
+
+            <!-- TAB 2: Recipe List -->
+            <section id="tab-recipes" class="tab-pane">
+                <div class="toolbar">
+                    <div class="search-bar">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="text" id="recipe-search-input" placeholder="搜索菜名或原料...">
+                    </div>
+                    <div class="category-filter">
+                        <select id="category-filter-select">
+                            <option value="">全部分类</option>
+                            <option value="家常菜">家常菜</option>
+                            <option value="快手菜">快手菜</option>
+                            <option value="汤羹">汤羹</option>
+                            <option value="烘焙甜品">烘焙甜品</option>
+                            <option value="硬菜大菜">硬菜大菜</option>
+                            <option value="其他">其他</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="recipe-list-grid" class="recipe-grid"></div>
+            </section>
+
+            <!-- TAB 3: Add / Edit Recipe -->
+            <section id="tab-add" class="tab-pane">
+                <div class="form-card">
+                    <h2 id="form-title"><i class="fa-solid fa-utensils"></i> 录入新菜谱</h2>
+                    <form id="recipe-form">
+                        <input type="hidden" id="recipe-id">
+
+                        <div class="form-group">
+                            <label for="recipe-name" class="required">菜品名称</label>
+                            <input type="text" id="recipe-name" placeholder="例如：番茄炒鸡蛋" required maxlength="50">
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group flex-1">
+                                <label for="recipe-category">菜品分类</label>
+                                <select id="recipe-category">
+                                    <option value="家常菜">家常菜</option>
+                                    <option value="快手菜">快手菜</option>
+                                    <option value="汤羹">汤羹</option>
+                                    <option value="烘焙甜品">烘焙甜品</option>
+                                    <option value="硬菜大菜">硬菜大菜</option>
+                                    <option value="其他">其他</option>
+                                </select>
+                            </div>
+                            <div class="form-group flex-1">
+                                <label for="recipe-time">预估时长 (分钟)</label>
+                                <input type="number" id="recipe-time" placeholder="例如：15" min="1" max="600">
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="required">用到的原料 / 食材</label>
+                            <p class="field-tip">请输入该菜品用到的原料，每输入一个后按回车或点击添加</p>
+                            <div class="ingredient-builder">
+                                <div class="builder-input-row">
+                                    <input type="text" id="recipe-ingredient-input" placeholder="输入原料名称 (如: 番茄)">
+                                    <button type="button" id="add-recipe-ingredient-btn" class="btn btn-secondary">添加原料</button>
+                                </div>
+                                <div id="recipe-ingredients-tags" class="tags-list"></div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>菜品照片</label>
+                            <div class="image-upload-area" id="image-upload-area">
+                                <input type="file" id="recipe-photo-input" accept="image/*" hidden>
+                                <div id="upload-placeholder" class="upload-placeholder">
+                                    <i class="fa-solid fa-cloud-arrow-up upload-icon"></i>
+                                    <p>点击或拖拽上传照片</p>
+                                    <span>支持 JPG, PNG, WEBP (自动缩放优化)</span>
+                                </div>
+                                <div id="preview-container" class="preview-container" style="display: none;">
+                                    <img id="photo-preview" src="" alt="预览图">
+                                    <button type="button" id="remove-photo-btn" class="btn-remove-photo" title="删除图片">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="recipe-steps">制作步骤 / 小贴士 (可选)</label>
+                            <textarea id="recipe-steps" rows="4" placeholder="写下做这道菜的关键步骤或注意事项..."></textarea>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-lg" id="submit-recipe-btn">
+                                <i class="fa-solid fa-floppy-disk"></i> 保存菜谱
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-lg" id="cancel-edit-btn" style="display: none;">
+                                取消修改
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+            <!-- TAB 4: Data Settings -->
+            <section id="tab-settings" class="tab-pane">
+                <div class="panel">
+                    <h2><i class="fa-solid fa-database"></i> 数据管理与备份</h2>
+                    <p class="panel-desc">您的菜谱数据和上传的照片均保存在本地浏览器中，安全可靠。</p>
+
+                    <div class="settings-grid">
+                        <div class="setting-card">
+                            <div class="icon-box"><i class="fa-solid fa-download"></i></div>
+                            <h3>导出菜谱数据</h3>
+                            <p>备份所有保存的菜谱、照片与原料数据为 JSON 文件。</p>
+                            <button id="export-data-btn" class="btn btn-secondary">
+                                <i class="fa-solid fa-file-export"></i> 导出 JSON 文件
+                            </button>
+                        </div>
+
+                        <div class="setting-card">
+                            <div class="icon-box"><i class="fa-solid fa-upload"></i></div>
+                            <h3>导入菜谱数据</h3>
+                            <p>从之前备份的 JSON 文件恢复您的菜谱列表。</p>
+                            <input type="file" id="import-file-input" accept=".json" hidden>
+                            <button id="import-data-btn" class="btn btn-secondary">
+                                <i class="fa-solid fa-file-import"></i> 选择 JSON 恢复
+                            </button>
+                        </div>
+
+                        <div class="setting-card">
+                            <div class="icon-box warning"><i class="fa-solid fa-rotate-left"></i></div>
+                            <h3>恢复预置菜谱</h3>
+                            <p>恢复系统初始自带的示范菜谱 (番茄炒蛋、青椒土豆丝等)。</p>
+                            <button id="reset-demo-btn" class="btn btn-secondary">
+                                <i class="fa-solid fa-rotate"></i> 载入预置示范数据
+                            </button>
+                        </div>
+
+                        <div class="setting-card danger-zone">
+                            <div class="icon-box danger"><i class="fa-solid fa-trash-can"></i></div>
+                            <h3>清空所有菜谱</h3>
+                            <p>永久删除本地保存的所有菜谱和图片数据 (不可逆)。</p>
+                            <button id="clear-all-btn" class="btn btn-danger">
+                                <i class="fa-solid fa-triangle-exclamation"></i> 清空全部数据
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Dish Detail Modal -->
+    <div id="recipe-modal" class="modal">
+        <div class="modal-content">
+            <button class="modal-close" id="modal-close-btn">&times;</button>
+            <div id="modal-body"></div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script src="app.js"></script>
+</body>
+</html>
